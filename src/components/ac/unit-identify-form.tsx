@@ -191,6 +191,19 @@ export function UnitIdentifyForm({
 
   return (
     <div className="space-y-5">
+      <div>
+        <span className="mb-1.5 block text-[13px] font-medium text-ink-soft">Asset number</span>
+        <QrScanButton onScan={onScan} label={assetNumber ? "Scan again" : "Scan QR label"} full />
+        <input
+          value={assetNumber}
+          onChange={(e) => setAssetNumber(e.target.value)}
+          className={`${inputClass} mt-2`}
+          placeholder="Or enter manually"
+          autoComplete="off"
+        />
+        {tagNote ? <p className="mt-2 text-[12px] text-muted">{tagNote}</p> : null}
+      </div>
+
       {showReference ? (
         <Field
           label="Unit reference"
@@ -208,7 +221,13 @@ export function UnitIdentifyForm({
       {showLocation ? (
         <Field
           label="Location"
-          hint={vrv ? "e.g. Level 2, Office 2.04" : "Defaults to the area served — edit if different"}
+          hint={
+            vrv
+              ? role === "outdoor"
+                ? "e.g. Roof, Plant Deck"
+                : "e.g. Level 2, Office 2.04"
+              : "Defaults to the area served — edit if different"
+          }
         >
           <input
             value={location}
@@ -232,19 +251,6 @@ export function UnitIdentifyForm({
           />
         </Field>
       ) : null}
-
-      <div>
-        <span className="mb-1.5 block text-[13px] font-medium text-ink-soft">Asset number</span>
-        <QrScanButton onScan={onScan} label={assetNumber ? "Scan again" : "Scan QR label"} full />
-        <input
-          value={assetNumber}
-          onChange={(e) => setAssetNumber(e.target.value)}
-          className={`${inputClass} mt-2`}
-          placeholder="Or enter manually"
-          autoComplete="off"
-        />
-        {tagNote ? <p className="mt-2 text-[12px] text-muted">{tagNote}</p> : null}
-      </div>
 
       <Card className="p-4">
         <p className="mb-3 text-[13px] font-medium text-ink-soft">Data plate</p>
