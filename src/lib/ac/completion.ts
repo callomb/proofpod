@@ -1,4 +1,4 @@
-import { indoorUnits, outdoorUnit, unitIdentified } from "./domain";
+import { indoorUnits, isVrv, outdoorUnits, unitIdentified, unitLabel } from "./domain";
 import type {
   AcCharge,
   AcCommissioning,
@@ -43,13 +43,24 @@ export function acSystemCompletion(input: {
   const base = `/projects/${projectId}/ac/${system.id}`;
   const missing: CompletionItem[] = [];
 
-  const outdoor = outdoorUnit(units);
-  if (!unitIdentified(outdoor)) {
-    missing.push({ label: "Outdoor unit identification", href: `${base}/units/${outdoor?.id ?? ""}` });
+  const vrv = isVrv(system);
+  const outdoors = outdoorUnits(units);
+  for (const outdoor of outdoors) {
+    if (!unitIdentified(outdoor)) {
+      missing.push({
+        label: vrv ? `${unitLabel(outdoor)} identification` : "Outdoor unit identification",
+        href: `${base}/units/${outdoor.id}`,
+      });
+    }
   }
 
-  for (const unit of indoorUnits(units)) {
-    const label = unit.reference || "Indoor unit";
+  const indoors = indoorUnits(units);
+  if (vrv && indoors.length === 0) {
+    missing.push({ label: "At least one indoor unit", href: base });
+  }
+
+  for (const unit of indoors) {
+    const label = vrv ? unitLabel(unit) : unit.reference || "Indoor unit";
     if (!unitIdentified(unit)) {
       missing.push({ label: `${label} identification`, href: `${base}/units/${unit.id}` });
     }
@@ -94,7 +105,8 @@ export function acSystemCompletion(input: {
     c.mcb_fuse_spec !== null &&
     c.outdoor_nameplate_flc_amps !== null &&
     c.suction_pipe_size !== null &&
-    c.liquid_pipe_size !== null;
+    c.liquid_pipe_size !== null &&
+    (!vrv || c.test_run_completed !== null);
   if (!commissioningDone) {
     missing.push({ label: "Commissioning checks", href: `${base}/commissioning` });
   }

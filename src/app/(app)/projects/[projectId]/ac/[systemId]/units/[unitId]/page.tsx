@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 
 import { UnitIdentifyForm } from "@/components/ac/unit-identify-form";
 import { BackLink } from "@/components/ui";
-import { getAcSystem, getAcUnit } from "@/lib/ac/data";
+import { getAcSystem, getAcUnit, listAcPhotos } from "@/lib/ac/data";
+import { isVrv, unitLabel } from "@/lib/ac/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -10,12 +11,27 @@ export default async function AcUnitPage(
   props: PageProps<"/projects/[projectId]/ac/[systemId]/units/[unitId]">,
 ) {
   const { projectId, systemId, unitId } = await props.params;
-  const [system, unit] = await Promise.all([getAcSystem(systemId), getAcUnit(unitId)]);
+  const [system, unit, photos] = await Promise.all([
+    getAcSystem(systemId),
+    getAcUnit(unitId),
+    listAcPhotos(systemId),
+  ]);
   if (!system || !unit || system.project_id !== projectId || unit.ac_system_id !== systemId) {
     notFound();
   }
 
-  const title = unit.unit_role === "outdoor" ? "Outdoor unit" : "Indoor unit";
+  const vrv = isVrv(system);
+  const title = vrv ? unitLabel(unit) : unit.unit_role === "outdoor" ? "Outdoor unit" : "Indoor unit";
+  // Mirrors remove_ac_unit: only a freshly added, empty unit (never the first
+  // outdoor unit). The database re-checks temperatures and drain tests.
+  const canRemove =
+    vrv &&
+    system.status === "in_progress" &&
+    !(unit.unit_role === "outdoor" && unit.unit_index === 1) &&
+    !unit.model_number &&
+    !unit.serial_number &&
+    !unit.asset_number &&
+    !photos.some((p) => p.ac_unit_id === unit.id);
 
   return (
     <div>
@@ -30,7 +46,9 @@ export default async function AcUnitPage(
         acSystemId={systemId}
         role={unit.unit_role}
         showReference
-        showLocation={unit.unit_role === "indoor"}
+        showLocation={unit.unit_role === "indoor" || vrv}
+        vrv={vrv}
+        canRemove={canRemove}
       />
     </div>
   );

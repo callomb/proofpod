@@ -61,6 +61,7 @@ export type OpSpec =
         modelNumber?: string | null;
         serialNumber?: string | null;
         manufactureDate?: string | null;
+        address?: string | null;
       };
     });
 

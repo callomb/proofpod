@@ -9,7 +9,9 @@ import {
   listAcChargeCalcLines,
   listAcChargeRates,
   listAcPhotos,
+  listAcUnits,
 } from "@/lib/ac/data";
+import { outdoorUnits } from "@/lib/ac/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -17,13 +19,14 @@ export default async function AcEvacuationChargePage(
   props: PageProps<"/projects/[projectId]/ac/[systemId]/evacuation-charge">,
 ) {
   const { projectId, systemId } = await props.params;
-  const [system, evacuation, charge, calcLines, rates, photos] = await Promise.all([
+  const [system, evacuation, charge, calcLines, rates, photos, units] = await Promise.all([
     getAcSystem(systemId),
     getAcEvacuation(systemId),
     getAcCharge(systemId),
     listAcChargeCalcLines(systemId),
     listAcChargeRates(),
     listAcPhotos(systemId),
+    listAcUnits(systemId),
   ]);
   if (!system || system.project_id !== projectId) notFound();
   if (!evacuation || !charge) notFound();
@@ -43,6 +46,7 @@ export default async function AcEvacuationChargePage(
         calcLines={calcLines}
         rates={rates}
         hasFinalPhoto={hasFinalPhoto}
+        outdoorCount={Math.max(1, outdoorUnits(units).length)}
       />
       <LinkButton href={`/projects/${projectId}/ac/${systemId}`} size="lg" className="mt-6 w-full">
         Done — back to {system.system_ref}

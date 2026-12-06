@@ -173,7 +173,7 @@ function CompanyHeader({ snapshot, logo }: { snapshot: AcCertificateSnapshot; lo
 }
 
 function SystemSummary({ snapshot }: { snapshot: AcCertificateSnapshot }) {
-  const outdoor = snapshot.units.find((u) => u.unit_role === "outdoor");
+  const outdoors = snapshot.units.filter((u) => u.unit_role === "outdoor");
   const indoors = snapshot.units.filter((u) => u.unit_role === "indoor");
   return (
     <>
@@ -188,12 +188,23 @@ function SystemSummary({ snapshot }: { snapshot: AcCertificateSnapshot }) {
       </View>
       <Text style={s.h2}>Equipment</Text>
       <View style={s.grid}>
-        <Field label="Outdoor asset no." value={outdoor?.asset_number ?? "—"} />
-        <Field label="Outdoor model" value={outdoor?.model_number ?? "—"} />
-        <Field label="Outdoor serial" value={outdoor?.serial_number ?? "—"} />
+        {outdoors.map((u, i) => {
+          const name = outdoors.length > 1 ? `Outdoor ${i + 1}` : "Outdoor";
+          return (
+            <>
+              <Field key={`oa${i}`} label={`${name} asset no.`} value={u.asset_number ?? "—"} />
+              <Field key={`om${i}`} label={`${name} model`} value={u.model_number ?? "—"} />
+              <Field key={`os${i}`} label={`${name} serial`} value={u.serial_number ?? "—"} />
+            </>
+          );
+        })}
         {indoors.map((u, i) => (
           <>
-            <Field key={`r${i}`} label={`Indoor ${i + 1} ref.`} value={u.reference ?? "—"} />
+            <Field
+              key={`r${i}`}
+              label={`Indoor ${i + 1} ref.`}
+              value={`${u.reference ?? "—"}${u.address ? ` · Addr ${u.address}` : ""}`}
+            />
             <Field key={`m${i}`} label={`Indoor ${i + 1} model`} value={u.model_number ?? "—"} />
             <Field key={`s${i}`} label={`Indoor ${i + 1} serial`} value={u.serial_number ?? "—"} />
           </>
@@ -242,6 +253,9 @@ function CommissioningBody({ snapshot }: { snapshot: AcCertificateSnapshot }) {
         <Field label="Equipment labelled" value={yn(c.equipment_labelled)} />
         <Field label="Covers fixed and clean" value={yn(c.covers_fixed_clean)} />
         <Field label="Functional test satisfactory" value={yn(c.functional_test_satisfactory)} />
+        {snapshot.system.system_type === "vrf" ? (
+          <Field label="Outdoor unit test run completed" value={yn(c.test_run_completed ?? null)} />
+        ) : null}
       </View>
       <Text style={s.h2}>Electrical &amp; pipework</Text>
       <View style={s.grid}>
@@ -493,7 +507,8 @@ function FullCertificateDoc({
   images: Images;
   logo?: EmbeddedImage;
 }) {
-  const outdoor = snapshot.units.find((u) => u.unit_role === "outdoor");
+  const vrv = snapshot.system.system_type === "vrf";
+  const outdoors = snapshot.units.filter((u) => u.unit_role === "outdoor");
   const indoors = snapshot.units.filter((u) => u.unit_role === "indoor");
   const unitsById = new Map(
     snapshot.units.filter((u): u is typeof u & { id: string } => !!u.id).map((u) => [u.id, u]),
@@ -553,11 +568,39 @@ function FullCertificateDoc({
 
         <Section title="Equipment">
           <View style={fs.equipRow}>
-            <EquipCard label="Outdoor Unit" unit={outdoor} />
-            {indoors.map((u, i) => (
-              <EquipCard key={i} label={u.reference || `Indoor Unit ${i + 1}`} unit={u} />
+            {outdoors.map((u, i) => (
+              <EquipCard
+                key={`o${i}`}
+                label={outdoors.length > 1 ? u.reference || `Outdoor Unit ${i + 1}` : "Outdoor Unit"}
+                unit={u}
+              />
             ))}
+            {vrv
+              ? null
+              : indoors.map((u, i) => (
+                  <EquipCard key={i} label={u.reference || `Indoor Unit ${i + 1}`} unit={u} />
+                ))}
           </View>
+          {vrv && indoors.length > 0 ? (
+            <DataTable
+              columns={[
+                { key: "unit", label: `Indoor unit (${indoors.length})`, width: "20%" },
+                { key: "location", label: "Location", width: "20%" },
+                { key: "address", label: "Address", width: "10%" },
+                { key: "model", label: "Model", width: "18%" },
+                { key: "serial", label: "Serial", width: "18%" },
+                { key: "asset", label: "Asset no.", width: "14%" },
+              ]}
+              rows={indoors.map((u, i) => ({
+                unit: u.reference || `Indoor Unit ${i + 1}`,
+                location: u.location ?? "—",
+                address: u.address ?? "—",
+                model: u.model_number ?? "—",
+                serial: u.serial_number ?? "—",
+                asset: u.asset_number ?? "—",
+              }))}
+            />
+          ) : null}
         </Section>
 
         {pt ? (
@@ -609,6 +652,9 @@ function FullCertificateDoc({
                   { label: "Equipment labelled", value: yn(comm.equipment_labelled) },
                   { label: "Covers fixed and clean", value: yn(comm.covers_fixed_clean) },
                   { label: "Functional test satisfactory", value: yn(comm.functional_test_satisfactory) },
+                  ...(vrv
+                    ? [{ label: "Outdoor unit test run completed", value: yn(comm.test_run_completed ?? null) }]
+                    : []),
                 ]}
               />
             </Section>
@@ -783,7 +829,11 @@ function AcCertificateDoc({
     <Document>
       <Page size="A4" style={s.page} wrap>
         <CompanyHeader snapshot={snapshot} logo={logo} />
-        <Text style={s.h1}>{DOC_TITLE[docType]}</Text>
+        <Text style={s.h1}>
+          {docType === "commissioning" && snapshot.system.system_type === "vrf"
+            ? "VRV Heat Pump Commissioning Certificate"
+            : DOC_TITLE[docType]}
+        </Text>
         <Text style={s.intro}>
           {snapshot.project.name} · Certificate {number} · Issued {fmtDate(snapshot.issued_at)}
         </Text>

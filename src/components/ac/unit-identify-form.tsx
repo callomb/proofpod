@@ -3,9 +3,14 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { extractDataPlateAction, lookupTagrefAssetAction } from "@/lib/ac/actions";
+import {
+  addAcUnitAction,
+  extractDataPlateAction,
+  lookupTagrefAssetAction,
+  removeAcUnitAction,
+} from "@/lib/ac/actions";
 import { outbox } from "@/lib/ac/outbox";
-import { queuePhoto } from "@/lib/ac/outbox/photo";
+import { OFFLINE_MESSAGE, queuePhoto } from "@/lib/ac/outbox/photo";
 import { assetNumberFromScan } from "@/lib/ac/domain";
 import type { AcUnit } from "@/lib/ac/types";
 import { Button, Card, Field, FormError, Muted, inputClass } from "../ui";
@@ -19,6 +24,8 @@ export function UnitIdentifyForm({
   role,
   showReference,
   showLocation,
+  vrv = false,
+  canRemove = false,
 }: {
   unit: AcUnit;
   companyId: string;
@@ -27,6 +34,10 @@ export function UnitIdentifyForm({
   role: "outdoor" | "indoor";
   showReference: boolean;
   showLocation: boolean;
+  /** VRV: shows the central control address (indoor) and "Save and add another". */
+  vrv?: boolean;
+  /** VRV: the unit was just added and nothing is recorded on it yet. */
+  canRemove?: boolean;
 }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -37,6 +48,8 @@ export function UnitIdentifyForm({
   const [modelNumber, setModelNumber] = useState(unit.model_number ?? "");
   const [serialNumber, setSerialNumber] = useState(unit.serial_number ?? "");
   const [manufactureDate, setManufactureDate] = useState(unit.manufacture_date ?? "");
+  const [address, setAddress] = useState(unit.address ?? "");
+  const showAddress = vrv && role === "indoor";
 
   const [photoBusy, setPhotoBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
@@ -112,7 +125,7 @@ export function UnitIdentifyForm({
     }
   };
 
-  const save = async () => {
+  const save = async (then: "back" | "addAnother" = "back") => {
     setSaveBusy(true);
     setError(null);
     const res = await outbox.enqueue({
@@ -127,18 +140,53 @@ export function UnitIdentifyForm({
         modelNumber,
         serialNumber,
         manufactureDate,
+        address: showAddress ? address : undefined,
       },
     });
-    setSaveBusy(false);
     if (res.status === "error") {
+      setSaveBusy(false);
       setError(res.error);
       return;
     }
     if (res.status === "queued" && !navigator.onLine) {
+      setSaveBusy(false);
       setOcrNote("Saved on this phone. It will send when signal returns — you can go back to the system then.");
       return;
     }
+    if (then === "addAnother") {
+      try {
+        const added = await addAcUnitAction(acSystemId, role);
+        if (added.id) {
+          router.push(`/projects/${projectId}/ac/${acSystemId}/units/${added.id}`);
+          return;
+        }
+        setError(added.error ?? "Saved, but could not add the next unit.");
+      } catch {
+        setError(`Saved. ${OFFLINE_MESSAGE}`);
+      }
+      setSaveBusy(false);
+      return;
+    }
+    setSaveBusy(false);
     router.push(`/projects/${projectId}/ac/${acSystemId}`);
+  };
+
+  const remove = async () => {
+    if (!window.confirm("Remove this unit? Only do this if it was added by mistake.")) return;
+    setSaveBusy(true);
+    setError(null);
+    try {
+      const res = await removeAcUnitAction(unit.id);
+      if (res.error) {
+        setError(res.error);
+        setSaveBusy(false);
+        return;
+      }
+      router.push(`/projects/${projectId}/ac/${acSystemId}`);
+    } catch {
+      setError(OFFLINE_MESSAGE);
+      setSaveBusy(false);
+    }
   };
 
   return (
@@ -158,11 +206,29 @@ export function UnitIdentifyForm({
       ) : null}
 
       {showLocation ? (
-        <Field label="Location" hint="Defaults to the area served — edit if different">
+        <Field
+          label="Location"
+          hint={vrv ? "e.g. Level 2, Office 2.04" : "Defaults to the area served — edit if different"}
+        >
           <input
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             className={inputClass}
+          />
+        </Field>
+      ) : null}
+
+      {showAddress ? (
+        <Field
+          label="Central control address"
+          hint="Optional — the address set on the remote controller, e.g. 1-00"
+        >
+          <input
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            className={inputClass}
+            placeholder="1-00"
+            autoComplete="off"
           />
         </Field>
       ) : null}
@@ -237,9 +303,33 @@ export function UnitIdentifyForm({
       </Card>
 
       <FormError>{error}</FormError>
-      <Button size="lg" className="w-full" disabled={saveBusy} onClick={save}>
+      <Button size="lg" className="w-full" disabled={saveBusy} onClick={() => save()}>
         {saveBusy ? "Saving…" : "Save"}
       </Button>
+      {vrv && role === "indoor" ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="lg"
+          className="w-full"
+          disabled={saveBusy}
+          onClick={() => save("addAnother")}
+        >
+          Save and add another indoor unit
+        </Button>
+      ) : null}
+      {canRemove ? (
+        <div className="text-center">
+          <button
+            type="button"
+            className="text-[13px] text-muted underline underline-offset-2"
+            disabled={saveBusy}
+            onClick={remove}
+          >
+            Added by mistake? Remove this unit
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

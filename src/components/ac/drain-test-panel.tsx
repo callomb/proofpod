@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { outbox } from "@/lib/ac/outbox";
 import { appliedOps, useOutboxOps } from "@/lib/ac/outbox/hooks";
+import { unitLabel } from "@/lib/ac/domain";
 import type { AcDrainTest, AcUnit } from "@/lib/ac/types";
 import { Button, Card, FormError, StatusDot, inputClass } from "../ui";
 
@@ -88,7 +89,7 @@ function UnitDrainTest({
 
   return (
     <Card className="p-4">
-      <p className="mb-3 text-[14px] font-semibold">{unit.reference || "Indoor unit"} — Drain test</p>
+      <p className="mb-3 text-[14px] font-semibold">{unitLabel(unit)} — Drain test</p>
 
       {shown ? (
         <div className="mb-3 flex items-center justify-between rounded-xl bg-canvas p-3">

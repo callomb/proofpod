@@ -31,6 +31,7 @@ export async function createAcSystemAction(
   const refrigerantCode = String(formData.get("refrigerant_code") || "").trim();
   const refrigerantOther = String(formData.get("refrigerant_other") || "").trim();
   const gwp = Number(formData.get("gwp") || 0);
+  const systemType = formData.get("system_type") === "vrf" ? "vrf" : "split";
 
   if (!systemRef) return { error: "Enter a system reference." };
   if (!areaServed) return { error: "Enter the area served." };
@@ -51,6 +52,7 @@ export async function createAcSystemAction(
       p_refrigerant_code: refrigerantCode,
       p_refrigerant_other: refrigerantOther || null,
       p_gwp: gwp,
+      p_system_type: systemType,
     })
     .select()
     .single();
@@ -71,6 +73,7 @@ export async function updateAcUnitAction(input: {
   modelNumber?: string | null;
   serialNumber?: string | null;
   manufactureDate?: string | null;
+  address?: string | null;
 }): Promise<ActionResult> {
   const supabase = await createClient();
   const { error } = await supabase.rpc("update_ac_unit", {
@@ -81,7 +84,36 @@ export async function updateAcUnitAction(input: {
     p_model_number: input.modelNumber ?? null,
     p_serial_number: input.serialNumber ?? null,
     p_manufacture_date: input.manufactureDate ?? null,
+    p_address: input.address ?? null,
   });
+  if (error) return { error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export interface AddUnitResult extends ActionResult {
+  id?: string;
+}
+
+/** VRV: add an outdoor module (up to 4) or an indoor unit, as the engineer goes. */
+export async function addAcUnitAction(
+  acSystemId: string,
+  role: "outdoor" | "indoor",
+): Promise<AddUnitResult> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .rpc("add_ac_unit", { p_ac_system_id: acSystemId, p_role: role })
+    .select()
+    .single();
+  if (error) return { error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: true, id: (data as { id: string }).id };
+}
+
+/** VRV: undo an accidental add. The database refuses if anything is recorded on the unit. */
+export async function removeAcUnitAction(unitId: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("remove_ac_unit", { p_unit_id: unitId });
   if (error) return { error: error.message };
   revalidatePath("/", "layout");
   return { ok: true };
@@ -324,6 +356,7 @@ export async function updateAcCommissioningAction(
     currentHeatingL1: number;
     currentHeatingL2: number;
     currentHeatingL3: number;
+    testRunCompleted: boolean;
   }>,
 ): Promise<ActionResult> {
   const supabase = await createClient();
@@ -345,6 +378,7 @@ export async function updateAcCommissioningAction(
     p_current_heating_l1: fields.currentHeatingL1 ?? null,
     p_current_heating_l2: fields.currentHeatingL2 ?? null,
     p_current_heating_l3: fields.currentHeatingL3 ?? null,
+    p_test_run_completed: fields.testRunCompleted ?? null,
   });
   if (error) return { error: error.message };
   revalidatePath("/", "layout");

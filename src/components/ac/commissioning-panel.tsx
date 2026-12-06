@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { updateAcCommissioningAction } from "@/lib/ac/actions";
 import { outbox } from "@/lib/ac/outbox";
 import type { EnqueueResult } from "@/lib/ac/outbox/types";
+import { unitLabel } from "@/lib/ac/domain";
 import type { AcCommissioning, AcTemperatureReading, AcUnit } from "@/lib/ac/types";
 import { Button, Card, FormError, Muted, inputClass } from "../ui";
 
@@ -74,6 +75,7 @@ export function CommissioningPanel({
   projectId,
   acSystemId,
   systemRef,
+  vrv = false,
   commissioning,
   indoorUnits,
   temperatureReadings,
@@ -82,6 +84,8 @@ export function CommissioningPanel({
   projectId: string;
   acSystemId: string;
   systemRef: string;
+  /** VRV: adds the "test run completed" tick. */
+  vrv?: boolean;
   commissioning: AcCommissioning;
   indoorUnits: AcUnit[];
   temperatureReadings: AcTemperatureReading[];
@@ -100,6 +104,7 @@ export function CommissioningPanel({
     equipmentLabelled: !!commissioning.equipment_labelled,
     coversFixedClean: !!commissioning.covers_fixed_clean,
     functionalTestSatisfactory: !!commissioning.functional_test_satisfactory,
+    testRunCompleted: !!commissioning.test_run_completed,
   });
   const saveCheck = async (key: keyof typeof checks, value: boolean) => {
     setError(null);
@@ -259,6 +264,13 @@ export function CommissioningPanel({
             checked={checks.functionalTestSatisfactory}
             onChange={(v) => saveCheck("functionalTestSatisfactory", v)}
           />
+          {vrv ? (
+            <Checkbox
+              label="Outdoor unit test run completed"
+              checked={checks.testRunCompleted}
+              onChange={(v) => saveCheck("testRunCompleted", v)}
+            />
+          ) : null}
         </div>
       </Card>
 
@@ -266,7 +278,11 @@ export function CommissioningPanel({
         <p className="mb-3 text-[14px] font-semibold">Electrical</p>
         <div className="grid grid-cols-2 gap-3">
           <TextField label="MCB / fuse size & type" value={form.mcb} onChange={set("mcb")} />
-          <NumField label="Outdoor nameplate FLC (A)" value={form.flc} onChange={set("flc")} />
+          <NumField
+            label={vrv ? "Outdoor nameplate FLC — total (A)" : "Outdoor nameplate FLC (A)"}
+            value={form.flc}
+            onChange={set("flc")}
+          />
         </div>
       </Card>
 
@@ -348,7 +364,7 @@ function TemperatureCard({
   return (
     <Card className="p-4">
       <p className="mb-3 text-[14px] font-semibold">
-        {unit.reference || "Indoor unit"} — Temperatures
+        {unitLabel(unit)} — Temperatures
       </p>
 
       <p className="mb-1.5 text-[13px] font-medium text-ink-soft">Cooling</p>

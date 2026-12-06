@@ -8,7 +8,15 @@ import { outbox } from "@/lib/ac/outbox";
 import { appliedOps, useOutboxOps, waitingOps } from "@/lib/ac/outbox/hooks";
 import { OFFLINE_MESSAGE, queuePhoto } from "@/lib/ac/outbox/photo";
 import type { OpSpec } from "@/lib/ac/outbox/types";
-import { EVACUATION_CHECKLIST_ITEMS, PIPE_SIZES, chargeRateFor } from "@/lib/ac/domain";
+import {
+  EVACUATION_CHECKLIST_ITEMS,
+  PIPE_SIZES,
+  VRV_CALC_KEYS,
+  VRV_CR_ADDER_KG_PER_OUTDOOR,
+  VRV_LIQUID_PIPE_SIZES,
+  chargeRateFor,
+  isVrv,
+} from "@/lib/ac/domain";
 import type { AcCharge, AcChargeCalcLine, AcChargeRate, AcEvacuation, AcSystem } from "@/lib/ac/types";
 import { Button, Card, FormError, Muted, StatusDot, inputClass } from "../ui";
 
@@ -149,18 +157,38 @@ function EvacuationSection({
   );
 }
 
+/** Imperial liquid pipe -> the mm size printed in Daikin's manuals. */
+const PIPE_MM: Record<string, string> = {
+  '1/4"': "6.4",
+  '3/8"': "9.5",
+  '1/2"': "12.7",
+  '5/8"': "15.9",
+  '3/4"': "19.1",
+  '7/8"': "22.2",
+};
+
 function ChargeSection({
   system,
   charge,
   calcLines,
   rates,
+  outdoorCount,
 }: {
   system: AcSystem;
   charge: AcCharge;
   calcLines: AcChargeCalcLine[];
   rates: AcChargeRate[];
+  outdoorCount: number;
 }) {
   const router = useRouter();
+  const vrv = isVrv(system);
+  const pipeSizes: readonly string[] = vrv ? VRV_LIQUID_PIPE_SIZES : PIPE_SIZES;
+  const savedCr = calcLines.find((l) => l.pipe_size === VRV_CALC_KEYS.connectionRatio);
+  const savedFactors = calcLines.find((l) => l.pipe_size === VRV_CALC_KEYS.outdoorFactors);
+  const [crOver100, setCrOver100] = useState(!!savedCr && Number(savedCr.length_m) > 0);
+  const [outdoorFactors, setOutdoorFactors] = useState(
+    savedFactors?.rate_kg_per_m != null ? String(savedFactors.rate_kg_per_m) : "",
+  );
   const ops = useOutboxOps();
   const [factory, setFactory] = useState(charge.factory_charge_kg?.toString() ?? "");
   const [allowance, setAllowance] = useState(charge.factory_pipe_allowance_m?.toString() ?? "");
@@ -170,9 +198,15 @@ function ChargeSection({
   const [lines, setLines] = useState<Record<string, { length: string; rate: string; overridden: boolean }>>(
     () =>
       Object.fromEntries(
-        PIPE_SIZES.map((size) => {
+        pipeSizes.map((size) => {
           const existing = calcLines.find((l) => l.pipe_size === size);
-          const defaultRate = chargeRateFor(rates, size, system.manufacturer, system.refrigerant_code);
+          const defaultRate = chargeRateFor(
+            rates,
+            size,
+            system.manufacturer,
+            system.refrigerant_code,
+            system.system_type,
+          );
           return [
             size,
             {
@@ -195,10 +229,24 @@ function ChargeSection({
   const diff =
     installed && allowance ? (Number(installed) - Number(allowance)).toFixed(2) : null;
 
-  const calculatorTotal = Object.values(lines).reduce(
+  const pipeTotal = Object.values(lines).reduce(
     (sum, l) => sum + (Number(l.length) || 0) * (Number(l.rate) || 0),
     0,
   );
+  const crAdder = vrv && crOver100 ? outdoorCount * VRV_CR_ADDER_KG_PER_OUTDOOR : 0;
+  const factorsKg = vrv ? Number(outdoorFactors) || 0 : 0;
+  const rawCalculatorTotal = pipeTotal + crAdder + factorsKg;
+  // Daikin rounds the additional charge to 0.1 kg.
+  const calculatorTotal = vrv ? Math.round(rawCalculatorTotal * 10) / 10 : rawCalculatorTotal;
+
+  const saveCr = (on: boolean) => {
+    setCrOver100(on);
+    saveLine(VRV_CALC_KEYS.connectionRatio, {
+      length: on ? String(outdoorCount) : "0",
+      rate: String(VRV_CR_ADDER_KG_PER_OUTDOOR),
+      overridden: false,
+    });
+  };
 
   const saveField = async (overrides: Partial<Extract<OpSpec, { kind: "charge" }>["input"]> = {}) => {
     setBusy(true);
@@ -237,7 +285,7 @@ function ChargeSection({
   };
 
   const useCalculatedTotal = () => {
-    setActualAdditional(calculatorTotal.toFixed(2));
+    setActualAdditional(calculatorTotal.toFixed(vrv ? 1 : 2));
     saveField({ additionalMethod: "calculated", actualAdditionalKg: calculatorTotal });
   };
 
@@ -247,14 +295,21 @@ function ChargeSection({
 
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
-          <span className="mb-1.5 block text-[13px] font-medium text-ink-soft">Factory charge (kg)</span>
+          <span className="mb-1.5 block text-[13px] font-medium text-ink-soft">
+            {vrv ? "Factory charge — all outdoor units (kg)" : "Factory charge (kg)"}
+          </span>
           <input value={factory} onChange={(e) => setFactory(e.target.value)} onBlur={() => saveField()} inputMode="decimal" className={inputClass} />
         </label>
-        <label className="block">
-          <span className="mb-1.5 block text-[13px] font-medium text-ink-soft">Pipe allowance (m)</span>
-          <input value={allowance} onChange={(e) => setAllowance(e.target.value)} onBlur={() => saveField()} inputMode="decimal" className={inputClass} />
-        </label>
+        {vrv ? null : (
+          <label className="block">
+            <span className="mb-1.5 block text-[13px] font-medium text-ink-soft">Pipe allowance (m)</span>
+            <input value={allowance} onChange={(e) => setAllowance(e.target.value)} onBlur={() => saveField()} inputMode="decimal" className={inputClass} />
+          </label>
+        )}
       </div>
+      {vrv && outdoorCount > 1 ? (
+        <Muted className="mt-1.5 block">Add up the data-plate charge of all {outdoorCount} outdoor units.</Muted>
+      ) : null}
       <label className="mt-3 block">
         <span className="mb-1.5 block text-[13px] font-medium text-ink-soft">Actual installed pipe length (m)</span>
         <input value={installed} onChange={(e) => setInstalled(e.target.value)} onBlur={() => saveField()} inputMode="decimal" className={inputClass} />
@@ -303,11 +358,20 @@ function ChargeSection({
 
         {showCalculator ? (
           <div className="mt-3 space-y-2">
-            {PIPE_SIZES.map((size) => {
+            {vrv ? (
+              <Muted className="block">
+                Liquid pipe only — total length of each size. Rates are from the {system.manufacturer} VRV
+                installation manual where known; check them against your model.
+              </Muted>
+            ) : null}
+            {pipeSizes.map((size) => {
               const line = lines[size];
               return (
                 <div key={size} className="grid grid-cols-[1fr_1fr_1fr] items-end gap-2">
-                  <span className="pb-2.5 text-[13px]">{size}</span>
+                  <span className="pb-2.5 text-[13px]">
+                    {size}
+                    {vrv && PIPE_MM[size] ? <span className="text-muted"> · Ø{PIPE_MM[size]}</span> : null}
+                  </span>
                   <label className="block">
                     <span className="mb-1 block text-[11px] text-muted">Length (m)</span>
                     <input
@@ -333,8 +397,54 @@ function ChargeSection({
                 </div>
               );
             })}
+            {vrv ? (
+              <div className="space-y-3 border-t border-line pt-3">
+                <label className="flex items-start gap-2.5 text-[14px]">
+                  <input
+                    type="checkbox"
+                    checked={crOver100}
+                    onChange={(e) => saveCr(e.target.checked)}
+                    className="mt-0.5 size-5 rounded border-line-strong"
+                  />
+                  <span>
+                    Indoor connection ratio over 100%
+                    <span className="block text-[12px] text-muted">
+                      +{VRV_CR_ADDER_KG_PER_OUTDOOR} kg per outdoor unit ({outdoorCount}) = {(
+                        outdoorCount * VRV_CR_ADDER_KG_PER_OUTDOOR
+                      ).toFixed(1)}{" "}
+                      kg
+                    </span>
+                  </span>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[13px] font-medium text-ink-soft">
+                    Outdoor unit charge factors (kg)
+                  </span>
+                  <input
+                    value={outdoorFactors}
+                    onChange={(e) => setOutdoorFactors(e.target.value)}
+                    onBlur={() =>
+                      saveLine(VRV_CALC_KEYS.outdoorFactors, {
+                        length: "1",
+                        rate: outdoorFactors,
+                        overridden: true,
+                      })
+                    }
+                    inputMode="decimal"
+                    className={inputClass}
+                    placeholder="0"
+                  />
+                  <span className="mt-1 block text-[12px] text-muted">
+                    From the outdoor unit table in the installation manual, added up for all outdoor units. 0 if
+                    none.
+                  </span>
+                </label>
+              </div>
+            ) : null}
             <div className="flex items-center justify-between pt-2">
-              <Muted>Calculated total: {calculatorTotal.toFixed(2)} kg</Muted>
+              <Muted>
+                Calculated total: {calculatorTotal.toFixed(vrv ? 1 : 2)} kg{vrv ? " (to 0.1 kg)" : ""}
+              </Muted>
               <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={useCalculatedTotal}>
                 Use as actual added
               </Button>
@@ -366,6 +476,7 @@ export function EvacuationChargePanel({
   calcLines,
   rates,
   hasFinalPhoto,
+  outdoorCount = 1,
 }: {
   system: AcSystem;
   evacuation: AcEvacuation;
@@ -373,11 +484,18 @@ export function EvacuationChargePanel({
   calcLines: AcChargeCalcLine[];
   rates: AcChargeRate[];
   hasFinalPhoto: boolean;
+  outdoorCount?: number;
 }) {
   return (
     <div className="space-y-4">
       <EvacuationSection system={system} evacuation={evacuation} hasFinalPhoto={hasFinalPhoto} />
-      <ChargeSection system={system} charge={charge} calcLines={calcLines} rates={rates} />
+      <ChargeSection
+        system={system}
+        charge={charge}
+        calcLines={calcLines}
+        rates={rates}
+        outdoorCount={outdoorCount}
+      />
     </div>
   );
 }

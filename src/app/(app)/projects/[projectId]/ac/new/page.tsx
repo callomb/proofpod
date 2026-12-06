@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 const ROUTE: Partial<Record<AcSystemType, string>> = {
   split: "split",
+  vrf: "vrv-heat-pump",
 };
 
 function Tile({ href, label, hint }: { href: string | null; label: string; hint?: string }) {

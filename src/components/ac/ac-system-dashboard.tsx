@@ -2,11 +2,15 @@ import Link from "next/link";
 
 import {
   AC_SYSTEM_STATUS_META,
+  MAX_OUTDOOR_UNITS,
   indoorUnits,
+  isVrv,
   manufacturerLabel,
   outdoorUnit,
+  outdoorUnits,
   refrigerantLabel,
   unitIdentified,
+  unitLabel,
 } from "@/lib/ac/domain";
 import type { CompletionSummary } from "@/lib/ac/completion";
 import type {
@@ -18,11 +22,15 @@ import type {
   AcUnit,
 } from "@/lib/ac/types";
 import { BackLink, Card, StatusDot } from "../ui";
+import { AddUnitButton } from "./add-unit-button";
 import { CompleteSystemButton } from "./complete-system-button";
 import { FgasLabelCard } from "./fgas-label-card";
 import { VoidSystemButton } from "./void-system-button";
 
 type Tone = "pass" | "progress" | "fail" | "void";
+
+/** A 30-unit VRV can be missing 100+ items — show the first few. */
+const MISSING_SHOWN = 12;
 
 function LinkRow({
   href,
@@ -86,6 +94,7 @@ function UnitRow({ projectId, system, unit, title }: { projectId: string; system
           <p className="text-[14px] font-medium">{title}</p>
           <p className="mt-0.5 truncate text-[12px] text-muted">
             {identified ? `${unit.model_number} · ${unit.serial_number}` : "Not identified yet"}
+            {unit.address ? ` · Addr ${unit.address}` : ""}
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 text-[12px] font-medium">
@@ -118,8 +127,12 @@ export function AcSystemDashboard({
   completion: CompletionSummary;
   fgasRequest: AcFgasLabelRequest | null;
 }) {
+  const vrv = isVrv(system);
   const outdoor = outdoorUnit(units);
+  const outdoors = outdoorUnits(units);
   const indoors = indoorUnits(units);
+  const editable = system.status === "in_progress";
+  const identifiedIndoors = indoors.filter(unitIdentified).length;
   const statusMeta = AC_SYSTEM_STATUS_META[system.status];
   const pressureStatus = pressureTestStatus(pressureTests[0]);
   const evacStatus = evacuationStatus(evacuation);
@@ -145,17 +158,61 @@ export function AcSystemDashboard({
         </p>
       </div>
 
+      {vrv ? (
+        <div className="mb-6 space-y-5">
+          <section>
+            <p className="mb-2 text-[13px] font-medium text-ink-soft">
+              Outdoor units ({outdoors.length} of up to {MAX_OUTDOOR_UNITS})
+            </p>
+            <div className="space-y-2.5">
+              {outdoors.map((unit) => (
+                <UnitRow key={unit.id} projectId={projectId} system={system} unit={unit} title={unitLabel(unit)} />
+              ))}
+              {editable && outdoors.length < MAX_OUTDOOR_UNITS ? (
+                <AddUnitButton
+                  projectId={projectId}
+                  acSystemId={system.id}
+                  role="outdoor"
+                  label="+ Add outdoor unit"
+                />
+              ) : null}
+            </div>
+          </section>
+          <section>
+            <p className="mb-2 text-[13px] font-medium text-ink-soft">
+              Indoor units ({indoors.length}
+              {indoors.length ? ` · ${identifiedIndoors} identified` : ""})
+            </p>
+            <div className="space-y-2.5">
+              {indoors.length === 0 ? (
+                <p className="text-[13px] text-muted">None yet — add each indoor unit as you go.</p>
+              ) : null}
+              {indoors.map((unit) => (
+                <UnitRow key={unit.id} projectId={projectId} system={system} unit={unit} title={unitLabel(unit)} />
+              ))}
+              {editable ? (
+                <AddUnitButton projectId={projectId} acSystemId={system.id} role="indoor" label="+ Add indoor unit" />
+              ) : null}
+            </div>
+          </section>
+        </div>
+      ) : null}
+
       <div className="space-y-2.5">
-        {outdoor ? <UnitRow projectId={projectId} system={system} unit={outdoor} title="Outdoor unit" /> : null}
-        {indoors.map((unit, i) => (
-          <UnitRow
-            key={unit.id}
-            projectId={projectId}
-            system={system}
-            unit={unit}
-            title={indoors.length > 1 ? `Indoor unit ${i + 1}` : "Indoor unit"}
-          />
-        ))}
+        {!vrv && outdoor ? (
+          <UnitRow projectId={projectId} system={system} unit={outdoor} title="Outdoor unit" />
+        ) : null}
+        {!vrv
+          ? indoors.map((unit, i) => (
+              <UnitRow
+                key={unit.id}
+                projectId={projectId}
+                system={system}
+                unit={unit}
+                title={indoors.length > 1 ? `Indoor unit ${i + 1}` : "Indoor unit"}
+              />
+            ))
+          : null}
         <LinkRow
           href={`/projects/${projectId}/ac/${system.id}/pressure-test`}
           title="Pressure Test"
@@ -173,7 +230,7 @@ export function AcSystemDashboard({
         <LinkRow
           href={`/projects/${projectId}/ac/${system.id}/commissioning`}
           title="Commissioning"
-          hint="Installation checks, currents, temperatures"
+          hint={vrv ? "Checks, test run, currents, temperatures" : "Installation checks, currents, temperatures"}
           status={commissioningDone ? "Complete" : "In progress"}
           tone={commissioningDone ? "pass" : "progress"}
         />
@@ -207,7 +264,7 @@ export function AcSystemDashboard({
                 {completion.missing.length} item{completion.missing.length === 1 ? "" : "s"} remaining
               </p>
               <ul className="space-y-1.5">
-                {completion.missing.map((item) => (
+                {completion.missing.slice(0, MISSING_SHOWN).map((item) => (
                   <li key={item.label}>
                     <Link href={item.href} className="text-[13px] text-muted underline underline-offset-2">
                       {item.label}
@@ -215,6 +272,11 @@ export function AcSystemDashboard({
                   </li>
                 ))}
               </ul>
+              {completion.missing.length > MISSING_SHOWN ? (
+                <p className="mt-1.5 text-[13px] text-muted">
+                  …and {completion.missing.length - MISSING_SHOWN} more
+                </p>
+              ) : null}
             </Card>
           )}
           <div className="mt-4 text-center">

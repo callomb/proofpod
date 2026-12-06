@@ -58,6 +58,8 @@ export interface AcUnit {
   model_number: string | null;
   serial_number: string | null;
   manufacture_date: string | null;
+  /** Central control address set on the remote controller, e.g. "1-00" (VRV indoor units; optional). */
+  address: string | null;
   ocr_extracted: { model?: string; serial?: string; manufactureDate?: string; raw?: string; ranAt?: string } | null;
   confirmed_at: string | null;
   confirmed_by: string | null;
@@ -182,6 +184,8 @@ export interface AcCommissioning {
   current_heating_l1: number | null;
   current_heating_l2: number | null;
   current_heating_l3: number | null;
+  /** VRV only: the outdoor unit's automatic test run was carried out. */
+  test_run_completed: boolean | null;
   created_at: string;
   updated_at: string;
 }
@@ -273,6 +277,8 @@ export interface AcCertificateSnapshot {
     model_number: string | null;
     serial_number: string | null;
     manufacture_date?: string | null;
+    address?: string | null;
+    unit_index?: number;
   }[];
   pressure_test: {
     attempt_no: number;
@@ -316,6 +322,7 @@ export interface AcCertificateSnapshot {
     liquid_pipe_size: string | null;
     current_cooling: (number | null)[];
     current_heating: (number | null)[];
+    test_run_completed?: boolean | null;
   } | null;
   temperatures: {
     ac_unit_id: string;

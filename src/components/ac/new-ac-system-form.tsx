@@ -19,12 +19,15 @@ function Submit() {
 export function NewAcSystemForm({
   projectId,
   redirectBase = "/projects",
+  systemType = "split",
 }: {
   projectId: string;
   redirectBase?: string;
+  systemType?: "split" | "vrf";
 }) {
+  const vrv = systemType === "vrf";
   const [state, action] = useActionState<ActionResult, FormData>(createAcSystemAction, {});
-  const [manufacturer, setManufacturer] = useState<string>(MANUFACTURER_OPTIONS[0]);
+  const [manufacturer, setManufacturer] = useState<string>(vrv ? "Daikin" : MANUFACTURER_OPTIONS[0]);
   const [refrigerantCode, setRefrigerantCode] = useState<string>(REFRIGERANT_OPTIONS[0].code);
   const [manualGwp, setManualGwp] = useState("");
   const [clientError, setClientError] = useState<string | null>(null);
@@ -48,7 +51,7 @@ export function NewAcSystemForm({
         }
         if (!String(fd.get("outdoor_location") ?? "").trim()) {
           e.preventDefault();
-          setClientError("Enter the outdoor unit location.");
+          setClientError(vrv ? "Enter where the outdoor units are." : "Enter the outdoor unit location.");
           return;
         }
         setClientError(null);
@@ -58,16 +61,40 @@ export function NewAcSystemForm({
       <input type="hidden" name="project_id" value={projectId} />
       <input type="hidden" name="redirect_base" value={redirectBase} />
       <input type="hidden" name="gwp" value={gwp ?? manualGwp} />
+      <input type="hidden" name="system_type" value={systemType} />
 
-      <Field label="System reference" required hint="e.g. SPLIT-01, AC-01, AC/GF/01">
-        <input name="system_ref" required className={inputClass} placeholder="SPLIT-01" autoFocus />
+      <Field
+        label="System reference"
+        required
+        hint={vrv ? "e.g. VRV-01, VRV/L1-3" : "e.g. SPLIT-01, AC-01, AC/GF/01"}
+      >
+        <input
+          name="system_ref"
+          required
+          className={inputClass}
+          placeholder={vrv ? "VRV-01" : "SPLIT-01"}
+          autoFocus
+        />
       </Field>
 
-      <Field label="Area served" required hint="e.g. Meeting Room 01, Server Room">
-        <input name="area_served" required className={inputClass} placeholder="Meeting Room 01" />
+      <Field
+        label="Area served"
+        required
+        hint={vrv ? "e.g. Floors 1–3, East Wing" : "e.g. Meeting Room 01, Server Room"}
+      >
+        <input
+          name="area_served"
+          required
+          className={inputClass}
+          placeholder={vrv ? "Floors 1–3" : "Meeting Room 01"}
+        />
       </Field>
 
-      <Field label="Outdoor unit location" required hint="e.g. Roof, Plant Deck, Rear Elevation">
+      <Field
+        label={vrv ? "Outdoor units location" : "Outdoor unit location"}
+        required
+        hint="e.g. Roof, Plant Deck, Rear Elevation"
+      >
         <input name="outdoor_location" required className={inputClass} placeholder="Roof" />
       </Field>
 
